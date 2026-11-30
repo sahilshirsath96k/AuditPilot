@@ -3,10 +3,10 @@ pipeline {
     agent any
 
     environment {
-        AWS_REGION     = 'ap-south-1'
-        AWS_ACCOUNT_ID = '469465348676'
-        ECR_REPOSITORY = 'auditpilot'
-        IMAGE_NAME     = 'auditpilot'
+        AWS_REGION      = 'ap-south-1'
+        AWS_ACCOUNT_ID  = '469465348676'
+        ECR_REPOSITORY  = 'auditpilot'
+        IMAGE_NAME      = 'auditpilot'
         AWS_CREDENTIALS = 'aws-credentials'
     }
 
@@ -57,7 +57,6 @@ pipeline {
                 ]) {
                     sh '''
                         set -e
-
                         export AWS_DEFAULT_REGION="$AWS_REGION"
 
                         ECR_URI="${AWS_ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}"
@@ -77,15 +76,36 @@ pipeline {
                 }
             }
         }
+
+        stage('Deploy to EC2 via SSM') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: "${AWS_CREDENTIALS}",
+                        usernameVariable: 'AWS_ACCESS_KEY_ID',
+                        passwordVariable: 'AWS_SECRET_ACCESS_KEY'
+                    )
+                ]) {
+                    sh '''
+                        set -e
+                        export AWS_DEFAULT_REGION="$AWS_REGION"
+
+                        chmod +x scripts/deploy_remote.sh
+
+                        ./scripts/deploy_remote.sh "$BUILD_NUMBER"
+                    '''
+                }
+            }
+        }
     }
 
     post {
         success {
-            echo 'AuditPilot tests passed and Docker image pushed to ECR.'
+            echo 'SUCCESS: AuditPilot tested, built, pushed to ECR and deployed to EC2.'
         }
 
         failure {
-            echo 'AuditPilot pipeline failed. Check the failed stage logs.'
+            echo 'FAILURE: AuditPilot pipeline failed. Check the failed stage logs.'
         }
 
         always {
@@ -93,4 +113,3 @@ pipeline {
         }
     }
 }
-
