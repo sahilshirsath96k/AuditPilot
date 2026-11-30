@@ -92,7 +92,7 @@ pipeline {
 
                         chmod +x scripts/deploy_remote.sh
 
-                        ./scripts/deploy_remote.sh "$BUILD_NUMBER"
+			bash scripts/deploy_remote.sh "$BUILD_NUMBER"
                     '''
                 }
             }

@@ -20,7 +20,7 @@ COMMAND_ID=$(
         --instance-ids "$INSTANCE_ID" \
         --document-name "AWS-RunShellScript" \
         --comment "AuditPilot deployment build $BUILD_NUMBER" \
-        --parameters "commands=sudo /opt/auditpilot/deploy.sh $BUILD_NUMBER" \
+        --parameters "commands=sudo bash /opt/auditpilot/deploy.sh $BUILD_NUMBER" \
         --region "$REGION" \
         --query "Command.CommandId" \
         --output text
