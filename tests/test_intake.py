@@ -151,6 +151,48 @@ def test_router_recognizes_explicit_audit_requests(message):
 def test_router_does_not_trigger_audit_for_unrelated_requests(message):
     assert classify_request(message) != "audit"
 
+def test_router_resets_skeptic_counter_before_new_audit(monkeypatch):
+    """A new audit must reset the session counter before pipeline execution."""
+    from types import SimpleNamespace
+    import auditpilot.router as router_module
+    from google.adk.events import Event
+
+    execution_order = []
+
+    class FakeAuditLead:
+        async def run_async(self, ctx):
+            execution_order.append("audit_pipeline")
+            yield Event(
+                author="fake_audit_lead",
+                invocation_id=ctx.invocation_id,
+                branch=ctx.branch,
+            )
+
+    monkeypatch.setattr(router_module, "audit_lead", FakeAuditLead())
+
+    ctx = SimpleNamespace(
+        user_content=types.Content(
+            role="user",
+            parts=[types.Part.from_text(text="start audit")],
+        ),
+        invocation_id="test-invocation",
+        branch="main",
+    )
+
+    async def _run():
+        events = [
+            event
+            async for event in router_module.router_agent._run_async_impl(ctx)
+        ]
+
+        assert len(events) == 2
+        assert events[0].actions.state_delta["skeptic_review_rounds"] == 0
+        assert events[1].author == "fake_audit_lead"
+        assert execution_order == ["audit_pipeline"]
+
+    asyncio.run(_run())
+
+
 # ── ADK Runner integration (no Gemini API calls) ──────────────────────────────
 
 def test_deterministic_runtime_runner_execution_real_data():

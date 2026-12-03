@@ -5,7 +5,7 @@ from typing import AsyncGenerator
 
 from google.adk.agents.base_agent import BaseAgent
 from google.adk.agents.invocation_context import InvocationContext
-from google.adk.events import Event
+from google.adk.events import Event, EventActions
 from google.genai import types
 
 from auditpilot.agents.pipeline import audit_lead
@@ -97,6 +97,16 @@ class RouterAgent(BaseAgent):
             return
 
         if request_type == "audit":
+            # Reset audit-specific counter for each new audit run.
+            yield Event(
+                author=self.name,
+                invocation_id=ctx.invocation_id,
+                branch=ctx.branch,
+                actions=EventActions(
+                    state_delta={"skeptic_review_rounds": 0}
+                ),
+            )
+
             async for event in audit_lead.run_async(ctx):
                 yield event
             return
