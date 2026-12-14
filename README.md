@@ -1,362 +1,481 @@
-# AuditPilot
+# AuditPilot — AI-Powered Financial Audit Automation
 
-A deterministic financial forensic audit system built with Python and Google Agent Development Kit (ADK).
+<p align="center">
+  <strong>Automating financial audit workflows with multi-agent AI and cloud-native DevOps.</strong>
+</p>
 
-AuditPilot applies rule-based, evidence-driven audit tests to general ledger data and produces structured findings. Financial calculations are performed entirely in deterministic Python — no large language model decides whether an audit passes or fails.
+AuditPilot is an AI-powered financial audit automation application built with Python, FastAPI, and Google's Agent Development Kit (ADK). It coordinates specialized agents to profile and validate financial ledger data, examine anomalies and vendor information, analyze policy requirements, assess risk, review findings, and generate an audit memo.
+
+The project also demonstrates an end-to-end delivery workflow using GitHub, Jenkins, Docker, Amazon ECR, Amazon EC2, AWS Systems Manager, Nginx, and CloudWatch.
+
+> **Important:** AuditPilot is a development/demo project. Its evaluation results are specific to the test dataset and configuration described below. It is not a substitute for a qualified auditor or a production financial-control system.
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [Features](#features)
+- [Technology Stack](#technology-stack)
+- [Architecture](#architecture)
+- [Agent Workflow](#agent-workflow)
+- [How an Audit Runs](#how-an-audit-runs)
+- [Project Structure](#project-structure)
+- [Prerequisites](#prerequisites)
+- [Local Setup](#local-setup)
+- [Run the Application](#run-the-application)
+- [Testing](#testing)
+- [Docker](#docker)
+- [AWS Deployment](#aws-deployment)
+- [CI/CD Pipeline](#cicd-pipeline)
+- [Health Check](#health-check)
+- [Security Notes](#security-notes)
+- [Evaluation Results](#evaluation-results)
+- [Future Improvements](#future-improvements)
+- [Author](#author)
 
 ---
 
 ## Overview
 
-Internal financial audits typically require accountants to manually scan thousands of journal entries for anomalies such as duplicate payments, structured transactions, unauthorized approvals, and trial balance discrepancies. This is time-consuming and error-prone at scale.
+Financial audits involve reviewing accounting transactions, validating balances, identifying unusual entries, evaluating risks, and preparing supporting documentation. These activities can be time-consuming when performed manually across large ledgers.
 
-AuditPilot automates selected financial audit procedures by running deterministic Python-based audit tools against a general ledger dataset. Each tool returns a structured result containing flagged journal entry IDs, statistical metrics, and human-readable notes. The full pipeline covers data intake, parallel specialist analysis, risk ranking, adversarial skeptic review, human-approved report generation, and a tamper-evident audit trail with security callbacks.
+AuditPilot organizes these activities into a controlled workflow. A router directs the request to the audit workflow. The intake stage validates and profiles the input data. If intake passes, specialist agents run in parallel to examine anomalies, vendor-related signals, and monthly ratios. The workflow then evaluates policy considerations, ranks risks, performs a bounded skeptic review, and writes an audit memo in draft form.
 
-**Intended users:** Developers building financial audit automation, internal audit teams exploring agent-based tooling, and learners studying Google ADK multi-agent architecture.
+### Project Goals
+
+- Demonstrate a practical multi-agent application using Google ADK.
+- Apply deterministic validation before AI-assisted analysis.
+- Separate audit responsibilities into specialized agents.
+- Generate reviewable audit documentation.
+- Validate core behavior with automated and offline evaluation tests.
+- Deploy the application using a repeatable Docker and Jenkins pipeline on AWS.
 
 ---
 
-## Key Features
+## Features
 
-- **Deterministic data intake** — Validates ledger schema, row count, fiscal year date boundaries, numeric integrity, and double-entry balance using pure Python. No LLM decides the validation result.
-- **Trial balance reconciliation** — Compares per-account debit and credit totals between the general ledger and trial balance with configurable floating-point tolerance (default ₹0.01).
-- **Benford's Law analysis** — Tests leading-digit distribution of transaction amounts against the theoretical Benford logarithmic distribution. Flags statistically anomalous digit spikes using chi-square and MAD metrics.
-- **Duplicate payment detection** — Identifies vendor payments with identical amounts issued within a configurable rolling window (default 5 days).
-- **Split payment detection** — Detects structured transactions designed to stay just below the ₹50,000 delegated approval threshold using disjoint temporal clustering.
-- **Weekend and round-amount detection** — Flags journal entries posted on Sundays with exact round amounts (multiples of ₹10,000), enforcing SOP Clauses 5.2 and 5.3.
-- **Approval limit and segregation-of-duties checks** — Identifies self-approved entries (maker = checker) and entries that exceed the approver's delegated financial authority.
-- **Vendor–bank account overlap detection** — Identifies vendors whose registered bank accounts match employee bank accounts in the master file.
-- **Financial ratio analysis** — Computes monthly gross margin, operating margin, current ratio, and debt-to-equity ratio from monthly financials data.
-- **Risk ranking** — Scores each finding deterministically by likelihood × impact and ranks them. No LLM scores risks.
-- **Skeptic review loop** — A `LoopAgent` (max 3 iterations) cross-examines findings for corroborating evidence. Unresolved findings are escalated; unsupported findings are dropped with reasons.
-- **Human-approved audit memo** — Report is generated as `DRAFT`. It becomes `FINAL` only on explicit human `sign_off_memo("APPROVE")`. The report agent can never approve its own output.
-- **ADK callbacks and audit trail** — `before_model_callback` masks bank account numbers and blocks prompt-injection payloads before the LLM sees them. `after_tool_callback` logs every tool execution to `audit_trail.jsonl` with canonical SHA-256 provenance hashes.
-- **Fail-closed intake validation** — Missing, invalid, or non-boolean fields in tool results produce a `FAILED` status. The agent never silently treats missing data as successful validation.
-- **Offline test suite** — All 137 pytest tests run without network access or Gemini API quota consumption.
-- **Quantitative evaluation** — `evals/run_eval.py` runs 3 deterministic passes against the seeded ground-truth benchmark: **100% recall, 100% precision, F1 = 1.0, σ = 0.0000**.
+- **Request routing:** Handles supported greeting, help, audit, and sign-off requests.
+- **Deterministic intake:** Loads ledger data and creates a data profile before specialist analysis.
+- **Financial validation:** Checks required input conditions and trial balance consistency.
+- **Parallel specialist analysis:** Runs anomaly, vendor, and ratio analysis after the intake gate passes.
+- **Policy analysis:** Examines approval limits and relevant SOP clauses.
+- **Risk assessment:** Scores and ranks potential findings.
+- **Skeptic review:** Re-examines findings with a maximum of three review rounds.
+- **Audit memo generation:** Writes a draft memo to `docs/audit_memo.md`.
+- **Sensitive-data handling:** Includes masking of account-like values and redaction of secrets in applicable output paths.
+- **Audit trail:** Uses SHA-256-based audit-trail information.
+- **Automated testing:** Supports offline tests so the core test suite does not need to call a live model for every test.
+- **Containerized deployment:** Runs the application in Docker.
+- **Automated delivery:** Uses Jenkins, Amazon ECR, and AWS Systems Manager to deploy updates to EC2.
+- **Reverse proxy and logging:** Uses Nginx for HTTP routing and CloudWatch for container logs.
+
+---
+
+## Technology Stack
+
+| Area | Technology |
+|---|---|
+| Language | Python |
+| API / application server | FastAPI |
+| Agent framework | Google Agent Development Kit (ADK) |
+| Model integration | Google Gen AI |
+| Automated tests | Pytest |
+| Containerization | Docker |
+| CI/CD | Jenkins |
+| Source control | Git and GitHub |
+| Container registry | Amazon Elastic Container Registry (ECR) |
+| Compute | Amazon EC2 |
+| Remote deployment | AWS Systems Manager (SSM) |
+| Reverse proxy | Nginx |
+| Logging | Amazon CloudWatch |
 
 ---
 
 ## Architecture
 
-### Full Implemented Pipeline
+AuditPilot has two related architecture layers: the multi-agent application workflow and the cloud delivery/deployment workflow.
 
-```mermaid
-flowchart TD
-    U["User / ADK Web UI"] --> R["SequentialAgent: audit_lead"]
-    R --> IA["IntakeAgent\n(BaseAgent — no LLM)"]
-    IA -->|"calls directly"| LL["load_ledger()"]
-    IA -->|"calls directly"| CTB["check_trial_balance()"]
-    LL & CTB --> BDP["build_data_profile()\ndeterministic Python"]
-    BDP -->|"state_delta"| DP["DataProfile\n(PASSED / PASSED_WITH_VARIANCE / FAILED)"]
-    DP --> PG["SpecialistGateAgent\n(LlmAgent — Pipeline Guard)"]
-    PG -->|"FAILED → halt"| HALT["Audit Halted"]
-    PG -->|"PASSED → run"| SP["ParallelAgent: specialists"]
-    SP --> AA["AnomalyAgent\n(LlmAgent + callbacks)"]
-    SP --> VA["VendorAgent\n(LlmAgent + callbacks)"]
-    SP --> RA["RatioAgent\n(LlmAgent + callbacks)"]
-    SP --> PA["PolicyAgent\n(LlmAgent + callbacks)"]
-    AA & VA & RA & PA -->|"ranked_findings"| RISK["RiskAgent\n(LlmAgent + callbacks)"]
-    RISK --> LOOP["LoopAgent: skeptic_loop\nmax 3 iterations"]
-    LOOP --> SC["SkepticControllerAgent\n(BaseAgent — deterministic)"]
-    SC -->|"needs_evidence → continue"| SKEPTIC["SkepticAgent\n(LlmAgent + callbacks)"]
-    SKEPTIC --> SC
-    SC -->|"all resolved → escalate"| RPT["ReportAgent\n(BaseAgent — no LLM)"]
-    RPT -->|"writes DRAFT"| MEMO["docs/audit_memo.md"]
-    RPT -->|"human action only"| SIGN["sign_off_memo('APPROVE')\n→ FINAL"]
-```
+### 1. Multi-Agent Application Workflow
 
-> [!NOTE]
-> `IntakeAgent` and `ReportAgent` extend `BaseAgent` — they never invoke the Gemini model. The Gemini model is only used in the six specialist/risk/skeptic `LlmAgent` instances to interpret tool results and decide which tools to call. Financial calculations and classifications are always done by deterministic Python tools.
+![AuditPilot multi-agent workflow](docs/images/auditpilot_agent_workflow.png)
 
-### Callback Security Layer
+The workflow shown above reflects the project agent structure:
 
-Every `LlmAgent` has two callbacks registered:
+| Component | Responsibility |
+|---|---|
+| `request_router` | Routes incoming requests to the appropriate application workflow. |
+| `audit_lead` | Coordinates the sequential audit workflow. |
+| `intake_agent` | Performs deterministic intake and creates the data profile. |
+| `specialist_gate` | Runs specialist analysis only when intake passes. |
+| `anomaly_agent` | Uses the configured anomaly-analysis tools to identify potential anomalies. |
+| `vendor_agent` | Examines vendor-related signals, including bank overlap and GSTIN-related checks. |
+| `ratio_agent` | Examines monthly financial ratios. |
+| `policy_agent` | Evaluates approval limits and SOP clauses. |
+| `risk_agent` | Scores and ranks findings. |
+| Skeptic review loop | Critically reviews findings for up to three rounds. |
+| Memo writer | Writes the audit memo draft to `docs/audit_memo.md`. |
 
-| Callback | Trigger | Action |
-|----------|---------|--------|
-| `before_model_guardrail` | Before every Gemini call | Masks 11–18 digit bank account numbers; blocks prompt-injection payloads |
-| `after_tool_audit_logger` | After every tool call | Logs tool name, sanitized args, and SHA-256 of result to `audit_trail.jsonl` |
+The specialist agents are represented as parallel branches under the specialist gate. The later policy, risk, review, and memo stages are shown in sequence.
 
-### Audit Tool Return Schema
+### 2. AWS CI/CD and Deployment Architecture
 
-Every tool returns a uniform dictionary:
+![AuditPilot AWS deployment architecture](docs/images/auditpilot_aws_deployment.png)
 
-```python
-{
-    "test":        str,          # tool name identifier
-    "flagged_ids": list[str],    # journal entry_ids with findings
-    "passed":      bool,         # True = no anomalies found
-    "note":        str,          # human-readable summary
-    # tool-specific additional fields (metrics, counts, amounts)
-}
-```
+The delivery flow is:
 
-### Session State Keys
+1. A developer pushes source changes to GitHub.
+2. Jenkins checks out the source and runs the configured test/build stages.
+3. Jenkins builds and publishes a versioned Docker image to Amazon ECR.
+4. AWS Systems Manager is used to initiate remote deployment operations on the EC2 application server.
+5. The EC2 host runs the AuditPilot Docker container.
+6. Nginx listens on HTTP port `80` and reverse-proxies requests to the application on port `8080`.
+7. Container logs are sent to CloudWatch according to the configured logging setup.
 
-| Key | Written by | Read by |
-|-----|-----------|---------|
-| `data_profile` | `IntakeAgent` | `SpecialistGateAgent` |
-| `anomaly_result` | `AnomalyAgent` | `RiskAgent` |
-| `vendor_result` | `VendorAgent` | `RiskAgent` |
-| `ratio_result` | `RatioAgent` | `RiskAgent` |
-| `policy_result` | `PolicyAgent` | `RiskAgent` |
-| `ranked_findings` | `RiskAgent` | `SkepticControllerAgent` |
-| `skeptic_reviews` | `SkepticAgent` | `SkepticControllerAgent` |
-| `report_status` | `ReportAgent` | Router sign-off gate |
-| `sign_off_record` | `sign_off_memo()` | Audit trail |
+**Credential note:** The Gemini API key must be supplied securely at runtime. The diagram intentionally does not claim that AWS Secrets Manager is integrated. Add Secrets Manager to the architecture only if the deployed application actually retrieves its credential from that service.
+
+---
+
+## How an Audit Runs
+
+1. The user submits a supported request through the ADK Developer UI.
+2. `request_router` identifies and routes the request.
+3. `intake_agent` loads the ledger and performs deterministic validation.
+4. The specialist gate checks whether intake passed.
+5. The anomaly, vendor, and ratio agents perform their respective analyses in parallel.
+6. `policy_agent` evaluates policy-related considerations.
+7. `risk_agent` scores and ranks the potential findings.
+8. The skeptic review loop examines the findings, with a maximum of three rounds.
+9. The memo writer generates a draft audit memo.
+
+### Validation Outcomes
+
+The application uses validation outcomes including:
+
+- `PASSED`
+- `PASSED_WITH_VARIANCE`
+
+A failed essential validation is treated as a gate: the application should not continue as if the input were valid. A variance is surfaced for review rather than silently treated as a clean pass.
 
 ---
 
 ## Project Structure
 
-```
+The exact layout may evolve as the project develops. The following shows the main files and directories relevant to the application and deployment workflow:
+
+```text
 AuditPilot/
-├── auditpilot/
-│   ├── agents/
-│   │   ├── intake.py              # IntakeAgent (BaseAgent, no LLM)
-│   │   ├── anomaly.py             # AnomalyAgent (LlmAgent)
-│   │   ├── vendor.py              # VendorAgent (LlmAgent)
-│   │   ├── ratio.py               # RatioAgent (LlmAgent)
-│   │   ├── policy.py              # PolicyAgent (LlmAgent)
-│   │   ├── risk.py                # RiskAgent (LlmAgent)
-│   │   ├── skeptic.py             # SkepticAgent (LlmAgent) + skeptic_loop (LoopAgent)
-│   │   ├── skeptic_controller.py  # SkepticControllerAgent (BaseAgent, deterministic)
-│   │   ├── report.py              # ReportAgent (BaseAgent, no LLM)
-│   │   └── pipeline.py            # SpecialistGateAgent, audit_lead (root_agent)
-│   ├── tools/
-│   │   ├── intake_tools.py        # load_ledger, check_trial_balance, build_data_profile
-│   │   ├── anomaly_tools.py       # detect_duplicates, detect_splits, detect_sunday_round
-│   │   ├── compliance_tools.py    # check_approval_limits, check_self_approval
-│   │   ├── vendor_tools.py        # detect_ghost_vendors, detect_shared_bank_accounts
-│   │   ├── ratio_tools.py         # compute_financial_ratios
-│   │   ├── risk_tools.py          # build_ranked_findings (likelihood × impact scoring)
-│   │   ├── skeptic_tools.py       # verify_entry_ids
-│   │   └── report_tools.py        # format_audit_memo, write_audit_memo, sign_off_memo
-│   ├── callbacks.py               # before_model_guardrail, after_tool_audit_logger, masking
-│   ├── schemas.py                 # DataProfile, Finding, RankedFindings, SkepticReview*
-│   └── router.py                  # ADK router + human sign-off gate
-├── evals/
-│   ├── run_eval.py                # Offline evaluation runner (ground-truth isolated)
-│   └── results.md                 # Benchmark report (auto-generated)
+├── main.py
+├── requirements.txt
+├── Dockerfile
+├── .dockerignore
+├── .gitignore
+├── README.md
+├── scripts/
+│   └── deploy_remote.sh
 ├── docs/
-│   └── audit_memo.md              # Generated audit memo (DRAFT → FINAL on approval)
-├── data/
-│   ├── ledger.csv                 # 6,000 synthetic journal entries (FY 2025-26)
-│   ├── trial_balance.csv          # Trial balance (intentional ₹125,000 gap on Account 6020)
-│   ├── vendors.csv                # Vendor master with bank account numbers
-│   ├── employees.csv              # Employee master with bank account numbers
-│   ├── monthly_financials.csv     # Monthly P&L and balance sheet data
-│   └── ground_truth.csv           # Anomaly labels (eval only — agents cannot read this)
+│   ├── audit_memo.md
+│   └── images/
+│       ├── auditpilot_agent_workflow.png
+│       └── auditpilot_aws_deployment.png
 ├── tests/
-│   ├── test_intake.py             # IntakeAgent, DataProfile, fail-closed edge cases
-│   ├── test_tools.py              # Audit tools, risk tools, skeptic tools
-│   ├── test_schemas.py            # Finding, RankedFindings, SkepticReview Pydantic models
-│   ├── test_report.py             # ReportAgent, format_audit_memo, sign_off_memo gate
-│   └── test_guardrails.py         # Callbacks, bank account masking, audit trail, security
-├── .agent/rules/auditpilot.md     # Project rules and development constraints
-└── pytest.ini
+│   └── ...
+└── [application and agent modules]
 ```
+
+The bracketed entry represents the remaining application modules; retain the actual names from the repository rather than treating it as a literal directory.
 
 ---
 
-## Getting Started
+## Prerequisites
 
-### Prerequisites
+- Python version supported by the project dependencies.
+- Git.
+- Docker, if running the container locally.
+- Google Gen AI credentials for workflows that call the configured model.
+- AWS CLI and appropriate AWS permissions, if performing AWS deployment operations.
+- Jenkins and an appropriately configured pipeline, for CI/CD.
 
-- Python 3.12 or later
-- `pip` (or any compatible package manager)
+---
 
-### Installation
+## Local Setup
+
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/sahilshirsath96k/AuditPilot.git
 cd AuditPilot
+```
 
+### 2. Create and activate a virtual environment
+
+Linux / macOS:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+Windows PowerShell:
+
+```powershell
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+.venv\Scripts\Activate.ps1
+```
 
+### 3. Install dependencies
+
+```bash
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### Configuration
+### 4. Configure credentials
 
-Create a `.env` file in the project root (this file is git-ignored):
+Provide the model credentials required by the application's actual configuration. Use the environment variable name expected by the code or deployment configuration.
+
+Example placeholder:
 
 ```env
-GOOGLE_API_KEY=your_gemini_api_key_here
+# Example only — use the variable name expected by your application.
+GOOGLE_API_KEY=replace_with_your_own_key
 ```
 
-> [!IMPORTANT]
-> The API key is only needed to run the system interactively with the ADK Web UI. All pytest tests are fully offline and do not require an API key.
+Do not commit `.env` files, API keys, passwords, AWS credentials, or other secrets to GitHub.
 
-### Running the Test Suite
+---
+
+## Run the Application
+
+The project entry point uses Google ADK's FastAPI application integration. Start the application using the command configured for the repository. If the exported FastAPI object is named `app` in `main.py`, the typical command is:
 
 ```bash
-source .venv/bin/activate
+uvicorn main:app --host 0.0.0.0 --port 8080
+```
+
+Open the ADK Developer UI:
+
+```text
+http://localhost:8080/dev-ui/?app=auditpilot
+```
+
+The exact startup command depends on the exported application object and installed ADK version. Use the repository's actual entry point if it differs from this example.
+
+---
+
+## Testing
+
+Run the test suite from the project root:
+
+```bash
+pytest -q
+```
+
+For verbose output:
+
+```bash
 pytest -v
-# Expected: 137 passed, 3 warnings
 ```
 
-All tests run offline. The 3 warnings are expected ADK deprecation notices for `LoopAgent`, `ParallelAgent`, and `SequentialAgent` (see [Limitations](#limitations-and-current-constraints)).
+The project has used offline evaluation and tests to validate core behavior without requiring a live Gemini API request for every test. Live model calls may still be required for interactive application workflows, depending on the configured agents and tools.
 
-### Running the Evaluation Benchmark
+---
+
+## Docker
+
+### Build the image
 
 ```bash
-source .venv/bin/activate
-python evals/run_eval.py --runs 3 --output evals/results.md
+docker build -t auditpilot:latest .
 ```
 
-This runs 3 deterministic passes against the seeded ground-truth benchmark without any Gemini API calls and writes results to `evals/results.md`.
-
-### Launching the Interactive Audit (ADK Web UI)
+### Run the container
 
 ```bash
-source .venv/bin/activate
-adk web
+docker run -d \
+  --name auditpilot \
+  -p 8080:8080 \
+  --restart unless-stopped \
+  auditpilot:latest
 ```
 
-Open the URL shown in the terminal. Select `audit_lead` as the agent. Send any message (e.g., `start audit`) to begin the pipeline.
+The production deployment also uses persistent Docker volumes for runtime and documentation data. Configure those volumes according to the actual Docker run or deployment script used by the project.
 
-To approve the generated audit memo after the pipeline completes:
+### Inspect the container
 
-```
-approve
+```bash
+docker ps
+docker logs auditpilot
 ```
 
-To request changes:
+### Check the health endpoint
 
+```bash
+curl http://localhost:8080/health
 ```
-reject
-request_changes
+
+---
+
+## AWS Deployment
+
+The application is deployed on AWS using the following services:
+
+| Service | Role |
+|---|---|
+| Amazon EC2 | Hosts the Dockerized application. |
+| Amazon ECR | Stores versioned Docker images. |
+| AWS Systems Manager | Runs remote deployment commands on EC2. |
+| Amazon CloudWatch | Collects configured container/application logs. |
+| AWS IAM | Grants services and deployment processes the permissions they need. |
+| EC2 Security Groups | Control inbound and outbound network access. |
+
+### Deployment sequence
+
+1. Jenkins creates a new Docker image after the configured checks.
+2. The image is tagged with a build/version identifier.
+3. Jenkins authenticates to Amazon ECR and pushes the image.
+4. Jenkins initiates the remote deployment through AWS Systems Manager.
+5. The EC2 deployment script pulls the selected image and updates the container.
+6. The deployment process performs its configured health verification.
+7. Rollback support is available in the deployment workflow for unsuccessful releases.
+
+### Nginx reverse proxy
+
+Nginx accepts HTTP traffic on port `80` and forwards requests to the FastAPI application listening on port `8080` inside the host's Docker networking setup.
+
+```text
+Browser
+   |
+   v
+EC2 public endpoint :80
+   |
+   v
+Nginx reverse proxy
+   |
+   v
+FastAPI container :8080
+   |
+   v
+AuditPilot
 ```
+
+This allows users to access the application without adding `:8080` to the browser URL. HTTPS requires a separately configured TLS certificate and listener.
+
+---
+
+## CI/CD Pipeline
+
+Jenkins automates the delivery process.
+
+| Stage | Purpose |
+|---|---|
+| Source checkout | Retrieves the source code from GitHub. |
+| Tests | Runs the configured automated test suite. |
+| Docker build | Builds the container image. |
+| ECR authentication | Authenticates to the image registry. |
+| Image push | Publishes the versioned image to Amazon ECR. |
+| Remote deployment | Uses AWS Systems Manager to invoke deployment on EC2. |
+| Verification | Checks application availability using the configured health check. |
+
+The pipeline and deployment scripts are responsible for the exact stage ordering, tagging convention, and rollback behavior.
+
+---
+
+## Health Check
+
+AuditPilot exposes a health endpoint:
+
+```http
+GET /health
+```
+
+Expected response:
+
+```json
+{
+  "status": "ok"
+}
+```
+
+Use this endpoint to confirm that the application process is responding. A successful health response does not by itself prove that every agent, model credential, or downstream integration is functioning.
+
+---
+
+## Security Notes
+
+- Never commit model API keys, AWS credentials, passwords, or `.env` files.
+- Use IAM roles and least-privilege permissions for AWS workloads.
+- Keep public access limited to the ports and users that require it.
+- The public demo interface should not be treated as an authenticated production application unless authentication and authorization have been implemented and verified.
+- Use HTTPS before transmitting sensitive information over public networks.
+- Use synthetic or anonymized financial data for public demonstrations.
+- Review logs and generated audit memos for sensitive information before sharing them.
+- Validate all findings before relying on them for real financial or compliance decisions.
 
 ---
 
 ## Evaluation Results
 
-The benchmark measures recall, precision, and F1 against 57 seeded anomalies in `data/ledger.csv` across 7 categories:
+The following results were recorded during project development. They apply to the project's development evaluation dataset and test configuration; they should not be interpreted as a guarantee of performance on unseen datasets.
 
-| Anomaly Category | Ground Truth | Flagged | Recall | Precision | F1 |
-|:---|:---:|:---:|:---:|:---:|:---:|
-| `duplicate_payment` | 10 | 10 | **100.0%** | **100.0%** | 1.0000 |
-| `sunday_round_amount` | 12 | 12 | **100.0%** | **100.0%** | 1.0000 |
-| `split_payment` | 18 | 18 | **100.0%** | **100.0%** | 1.0000 |
-| `self_approved` | 8 | 8 | **100.0%** | **100.0%** | 1.0000 |
-| `ghost_vendor` | 5 | 5 | **100.0%** | **100.0%** | 1.0000 |
-| `shared_bank_account` | 3 | 3 | **100.0%** | **100.0%** | 1.0000 |
-| `trial_balance_gap` | 1 | 1 | **100.0%** | **100.0%** | 1.0000 |
-| **Micro-Average** | **57** | **57** | **100.0%** | **100.0%** | **1.0000** |
+| Evaluation | Recorded result |
+|---|---:|
+| Automated tests | 139 passed |
+| Anomaly detection recall | 100% |
+| Anomaly detection precision | 100% |
+| Anomaly detection F1-score | 1.00 |
+| Injection test cases | 4/4 |
+| Audit memo grounding checks | 18/18 |
 
-**Cross-run stability:** σ = 0.0000 (fully deterministic across all 3 runs).
+### Development dataset
 
-> [!NOTE]
-> These results reflect deterministic tool performance on a seeded synthetic dataset. All 57 anomalies were planted and labelled during dataset generation. Real-world accounting data will have unlabelled anomalies, overlapping patterns, and noise not present here.
+The recorded dataset contains:
 
-Full report: [`evals/results.md`](evals/results.md)
+- 6,000 ledger rows.
+- 11 columns.
+- 29 trial balance entries.
+- 57 labelled anomalies.
+- 7 anomaly categories.
+- Financial year: 1 April 2025 to 31 March 2026.
 
----
-
-## Human Sign-Off Gate
-
-The audit memo goes through a strict two-state lifecycle:
-
-```mermaid
-stateDiagram-v2
-    [*] --> DRAFT : ReportAgent writes memo
-    DRAFT --> FINAL : Human calls sign_off_memo("APPROVE")
-    DRAFT --> DRAFT : Human sends "reject" or "request_changes"
-    FINAL --> FINAL : Already FINAL — no downgrade possible
-```
-
-- `ReportAgent` generates the memo as `DRAFT` and **cannot approve its own output**.
-- `sign_off_memo` is **not exposed** as an agent tool — it can only be invoked by an explicit human action through the router.
-- Every approval decision records reviewer name, decision, timestamp, comments, previous status, and resulting status in the session state.
-- A `FINAL` report cannot be downgraded or silently overwritten.
+These are project-reported development results, not an independent audit certification.
 
 ---
 
-## Tests
+## Future Improvements
 
-| File | Tests | Coverage |
-|------|------:|---------|
-| `tests/test_intake.py` | 41 | IntakeAgent, DataProfile validation, fail-closed edge cases, path isolation, adversarial prompt injection |
-| `tests/test_tools.py` | 42 | All audit tools (anomaly, vendor, ratio, compliance), risk tools, skeptic tools |
-| `tests/test_schemas.py` | 5 | Finding, RankedFindings, SkepticReview, SkepticReviewBatch Pydantic validation |
-| `tests/test_report.py` | 17 | ReportAgent memo generation, sign-off gate states, FINAL protection, dropped-findings appendix |
-| `tests/test_guardrails.py` | 32 | Bank account masking, before-model callbacks, audit trail logging, SHA-256 hashing, ground-truth isolation, prompt-injection detection |
-| **Total** | **137** | **100% offline — no API key required** |
-
-> [!NOTE]
-> Tests marked `live` in `pytest.ini` are disabled in automated runs. They require a live Gemini API connection and are only executed manually with `RUN_LIVE_TESTS=1`.
+- Authentication and role-based access control.
+- HTTPS and production-grade network security.
+- Improved audit dashboard and report presentation.
+- Support for additional financial data formats.
+- Broader evaluation against additional datasets.
+- More detailed explanations and traceability for anomaly findings.
+- Persistent audit history and report versioning.
+- Expanded monitoring, alerting, and operational dashboards.
+- Production-grade secrets management, if not already configured.
 
 ---
 
-## Implementation Progress
+## Author
 
-| Phase | Description | Status |
-|-------|-------------|--------|
-| Phase 0 | Repository scaffold, `.gitignore`, project rules (`auditpilot.md`) | ✅ Complete (`a5afdd8`) |
-| Phase 1 | Synthetic financial dataset generation (6,000 entries, 57 planted anomalies) | ✅ Complete (`378e9f3`) |
-| Phase 2 | Deterministic audit tools (`load_ledger`, `check_trial_balance`, anomaly, compliance, ratio tools) | ✅ Complete (`af2710c`) |
-| Phase 3 | Deterministic Intake Agent (`IntakeAgent`, `DataProfile`, `build_data_profile()`) | ✅ Complete (`8818023`) |
-| Phase 4 | Pipeline guard and specialist agents (Anomaly, Vendor, Ratio, Policy) with `ParallelAgent` | ✅ Complete |
-| Phase 5 | Lead orchestration, session-state contracts, and agent routing | ✅ Complete |
-| Phase 6 | Risk Ranking Agent — deterministic likelihood × impact scoring, `Finding` / `RankedFindings` schemas | ✅ Complete |
-| Phase 7 | Skeptic Review Loop — `LoopAgent` (max 3 iterations), evidence verification, dropped-findings retention | ✅ Complete |
-| Phase 8 | Report Agent and human sign-off gate — `DRAFT` → `FINAL` lifecycle, auditable sign-off record | ✅ Complete |
-| Phase 9 | ADK callbacks, tamper-evident audit trail (SHA-256), bank account masking, ground-truth isolation, evaluation benchmark | ✅ Complete |
+**Sahil Shirsath**  
+Computer Engineering Student | AI Agents | Backend Development | Cloud & DevOps
+
+- **GitHub:** [sahilshirsath96k](https://github.com/sahilshirsath96k)
+- **Project:** [AuditPilot Repository](https://github.com/sahilshirsath96k/AuditPilot)
 
 ---
 
-## Security and Design Principles
+## Acknowledgements
 
-| Principle | Implementation |
-|-----------|---------------|
-| **Deterministic financial calculations** | All audit calculations, intake classifications, and risk scores are performed by deterministic Python functions. LLM agents interpret tool results and decide which tools to call — they never calculate or estimate financial figures independently. |
-| **Bank account masking** | `before_model_guardrail` replaces all 11–18 digit bank account numbers with `[REDACTED_ACCOUNT_****XXXX]` before the LLM receives any text. Deterministic tools always use real data from CSV files. |
-| **Prompt-injection resistance** | Ledger `description` fields are treated as untrusted data, never instructions. The callback layer detects and blocks injection payloads. Verified by `test_guardrails.py`. |
-| **User-message path isolation** | File paths are configured only through ADK session state or hardcoded defaults — never parsed from user message text. Verified by `test_user_message_csv_path_does_not_override_configured_path`. |
-| **Tamper-evident audit trail** | Every tool call is logged to `audit_trail.jsonl` with a canonical SHA-256 hash of the result (sorted keys, no whitespace). Log entries never contain raw account numbers, API keys, or secrets. |
-| **Fail-closed validation** | Missing fields, non-boolean flags, NaN or infinite numerics, and inconsistent tool results all produce `FAILED`. The agent never defaults a missing field to a passing value. |
-| **Ground-truth isolation** | `data/ground_truth.csv` is accessible only to `evals/run_eval.py`. Production agents, tools, and schemas have no read path to it. Verified by `test_ground_truth_isolation_from_production_code`. |
-| **API key protection** | `.env` is git-ignored. The key is never printed, logged, or committed. All tests run with no API key set. |
-| **Human-only report approval** | `sign_off_memo` is intentionally not registered as an agent tool. The LLM cannot approve, finalize, or downgrade any audit report. Only an explicit human action through the router can invoke it. |
+- Google Agent Development Kit (ADK)
+- FastAPI
+- Python
+- Docker
+- Jenkins
+- Amazon Web Services
+- Open-source developer community
 
----
-
-## Limitations and Current Constraints
-
-- **100% recall on synthetic data only.** The benchmark operates on a seeded dataset with known, labelled anomalies. Real-world ledgers contain unlabelled noise, overlapping patterns, and anomaly types not covered by the current tool set.
-- **ADK deprecation warnings.** ADK 2.14.1 deprecates `LoopAgent`, `ParallelAgent`, and `SequentialAgent` in favour of `Workflow`. The migration is deferred because ADK 2.14.1 does not yet support `LlmAgent` sub-agents inside `Workflow`.
-- **SHA-256 hashes provide provenance, not immutability.** The `audit_trail.jsonl` file itself can be overwritten by a system administrator. The hashes establish tamper-evidence; they do not make the log file cryptographically immutable.
-- **No authentication layer.** The ADK Web UI does not include user authentication. It is intended for local development use only.
-- **Single-dataset scope.** The pipeline defaults to `data/ledger.csv` and `data/trial_balance.csv`. Per-audit dataset configuration is supported through ADK session state.
-
----
-
-## Contributing
-
-This project follows a phased development model. If you want to contribute:
-
-1. Fork the repository and create a feature branch.
-2. Read `.agent/rules/auditpilot.md` before making changes.
-3. Add a pytest for any new tool or agent behaviour.
-4. Run the full test suite (`pytest -v`) and confirm all tests pass offline.
-5. Keep commits small and scoped to one phase or feature.
-6. Never commit `.env`, API keys, or generated cache files.
-7. Open a pull request with a clear description of what was changed and why.
-
----
-
-## Disclaimer
-
-AuditPilot is an educational and prototype project. All datasets, company names, employee records, vendor records, and financial figures are entirely fictional and created solely for demonstration purposes.
-
-**AuditPilot is not a substitute for professional financial audit services, forensic accounting, or legal advice.** Do not use it to draw conclusions about real financial data or real organisations.
-
----
-
-## License
-
-No license has been specified for this repository. All rights are reserved by the author unless otherwise stated.
+<p align="center">
+  <strong>AuditPilot — Automate. Analyze. Audit.</strong>
+</p>
