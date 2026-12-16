@@ -84,7 +84,13 @@ class RouterAgent(BaseAgent):
         if request_type.startswith("sign_off_"):
             decision = request_type.replace("sign_off_", "").upper()
             from auditpilot.tools.report_tools import sign_off_memo
-            res = sign_off_memo(decision=decision, reviewer_name="Audit Partner")
+            state = ctx.session.state if ctx.session else {}
+            memo_path = state.get("audit_memo_path", "docs/audit_memo.md")
+            res = sign_off_memo(
+                decision=decision,
+                reviewer_name="Audit Partner",
+                memo_path=memo_path,
+            )
             yield Event(
                 author=self.name,
                 invocation_id=ctx.invocation_id,

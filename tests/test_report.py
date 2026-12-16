@@ -364,9 +364,10 @@ def test_report_agent_execution_creates_draft(sample_data_profile, sample_ranked
         assert len(events) == 1
         event = events[0]
         assert event.actions.state_delta["audit_memo_status"] == "DRAFT"
-        assert event.actions.state_delta["audit_memo_path"] == "docs/audit_memo.md"
+        assert event.actions.state_delta["audit_memo_path"].startswith("docs/audit_memo_")
+        assert event.actions.state_delta["audit_memo_path"].endswith(".md")
 
-        memo_file = Path("docs/audit_memo.md")
+        memo_file = Path(event.actions.state_delta["audit_memo_path"])
         assert memo_file.is_file()
         content = memo_file.read_text(encoding="utf-8")
         assert "**Status: DRAFT**" in content

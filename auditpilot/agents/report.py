@@ -58,11 +58,12 @@ class ReportAgent(BaseAgent):
             status="DRAFT",
         )
 
-        # Write to docs/audit_memo.md
+        # Use a unique file for every audit; never overwrite a FINAL memo.
+        memo_path = f"docs/audit_memo_{ctx.invocation_id}.md"
         memo_res = write_audit_memo(
             markdown_content=memo_content,
             status="DRAFT",
-            output_path="docs/audit_memo.md",
+            output_path=memo_path,
         )
 
         findings_list = ranked_findings.get("findings", []) if isinstance(ranked_findings, dict) else []
@@ -71,13 +72,13 @@ class ReportAgent(BaseAgent):
         dropped_count = sum(1 for f in findings_list if f.get("status") == "dropped")
 
         summary_msg = (
-            "Audit Memorandum successfully generated at docs/audit_memo.md (Status: DRAFT).\n\n"
+            f"Audit Memorandum successfully generated at {memo_res["path"]} (Status: DRAFT).\n\n"
             f"- Confirmed findings: {confirmed_count}\n"
             f"- Findings needing additional evidence: {needs_evidence_count}\n"
             f"- Dropped findings (in Appendix): {dropped_count}\n\n"
             "HUMAN SIGN-OFF REQUIRED:\n"
             "The audit memorandum is currently in DRAFT status awaiting partner review.\n"
-            "An authorized Audit Partner must review docs/audit_memo.md and issue a sign-off decision:\n"
+            "An authorized Audit Partner must review the generated memorandum and issue a sign-off decision:\n"
             "- 'APPROVE' to finalize and sign off on the memorandum.\n"
             "- 'REQUEST_CHANGES' with comments to request adjustments.\n"
             "- 'REJECT' with justification to reject the memorandum."
@@ -103,5 +104,5 @@ class ReportAgent(BaseAgent):
 
 report_agent = ReportAgent(
     name="report_agent",
-    description="Synthesizes the comprehensive Audit Memorandum at docs/audit_memo.md in DRAFT status awaiting partner sign-off.",
+    description="Synthesizes a uniquely named Audit Memorandum in DRAFT status awaiting partner sign-off.",
 )
