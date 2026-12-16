@@ -21,8 +21,8 @@ skeptic_agent = LlmAgent(
     instruction="""
 You are the independent skeptic reviewing AuditPilot findings.
 
-Review the findings provided in session state:
-{ranked_findings}
+Review the active findings provided in session state:
+{active_skeptic_findings}
 
 Review ONLY findings whose current status is:
 - pending

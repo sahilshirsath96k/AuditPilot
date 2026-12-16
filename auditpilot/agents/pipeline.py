@@ -6,7 +6,7 @@ from google.adk.agents.base_agent import BaseAgent
 from google.adk.agents.invocation_context import InvocationContext
 from google.adk.agents.parallel_agent import ParallelAgent
 from google.adk.agents.sequential_agent import SequentialAgent
-from google.adk.events import Event
+from google.adk.events import Event, EventActions
 from google.genai import types
 
 from auditpilot.agents.intake import intake_agent
@@ -96,6 +96,45 @@ class SpecialistGateAgent(BaseAgent):
             yield event
 
         # Independently review ranked findings for evidence and valid IDs.
+        # Initialize active findings before the first skeptic review round.
+        state = ctx.session.state if ctx.session else {}
+        ranked = state.get("ranked_findings", {})
+
+        if hasattr(ranked, "model_dump"):
+            ranked = ranked.model_dump()
+
+        if not isinstance(ranked, dict):
+            ranked = {}
+
+        findings = ranked.get("findings", [])
+
+        active_findings = [
+            finding
+            for finding in findings
+            if finding.get("status") in {"pending", "needs_evidence"}
+        ]
+
+        # Persist initial active findings in ADK session state.
+        yield Event(
+            author=self.name,
+            invocation_id=ctx.invocation_id,
+            branch=ctx.branch,
+            actions=EventActions(
+                state_delta={
+                    "active_skeptic_findings": active_findings,
+                }
+            ),
+            content=types.Content(
+                role="model",
+                parts=[
+                    types.Part.from_text(
+                        text="Initialized active findings for skeptic review."
+                    )
+                ],
+            ),
+        )
+
+        # Run the skeptic review loop.
         async for event in skeptic_loop.run_async(ctx):
             yield event
 

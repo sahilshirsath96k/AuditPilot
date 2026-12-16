@@ -40,7 +40,10 @@ async def main():
         app_name="auditpilot",
         user_id="test_user",
         session_id="skeptic_test",
-        state={"ranked_findings": ranked_findings},
+        state={
+            "ranked_findings": ranked_findings,
+            "active_skeptic_findings": ranked_findings["findings"],
+        },
     )
 
     runner = Runner(

@@ -1,4 +1,3 @@
-
 """Deterministic controller for applying skeptic reviews."""
 
 from typing import AsyncGenerator
@@ -9,6 +8,7 @@ from google.adk.events import Event, EventActions
 from google.genai import types
 
 from auditpilot.tools.skeptic_tools import verify_entry_ids
+
 
 def apply_skeptic_reviews(
     ranked: dict,
@@ -87,6 +87,7 @@ def apply_skeptic_reviews(
 
     return result
 
+
 class SkepticControllerAgent(BaseAgent):
     """Validates and applies skeptic decisions without changing risk calculations."""
 
@@ -109,7 +110,6 @@ class SkepticControllerAgent(BaseAgent):
         if not isinstance(reviews_data, dict):
             reviews_data = {}
 
-        # Apply skeptic decisions and independently verify journal IDs.
         updated_ranked = apply_skeptic_reviews(
             ranked=ranked,
             reviews_data=reviews_data,
@@ -117,6 +117,12 @@ class SkepticControllerAgent(BaseAgent):
         )
 
         findings = updated_ranked["findings"]
+
+        active_findings = [
+            finding
+            for finding in findings
+            if finding.get("status") in {"pending", "needs_evidence"}
+        ]
 
         needs_evidence_count = sum(
             item["status"] == "needs_evidence"
@@ -140,6 +146,7 @@ class SkepticControllerAgent(BaseAgent):
             actions=EventActions(
                 state_delta={
                     "ranked_findings": updated_ranked,
+                    "active_skeptic_findings": active_findings,
                     "skeptic_review_rounds": rounds,
                     "skeptic_review_summary": summary,
                 },
@@ -150,6 +157,7 @@ class SkepticControllerAgent(BaseAgent):
                 parts=[types.Part.from_text(text=summary)],
             ),
         )
+
 
 skeptic_controller = SkepticControllerAgent(
     name="skeptic_controller",
